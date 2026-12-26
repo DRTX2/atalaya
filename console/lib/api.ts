@@ -16,7 +16,8 @@ const URLS = {
 export const UI = {
   nimbus: env('NIMBUS_UI', 'http://localhost:8080/app/'),
   flagship: env('FLAGSHIP_UI', 'http://localhost:4000/'),
-  hookrelay: env('HOOKRELAY_UI', 'http://localhost:3000/docs'),
+  hookrelay: env('HOOKRELAY_UI', 'http://localhost:3001/'),
+  bitacora: env('BITACORA_UI', 'http://localhost:8090/'),
 };
 /** Nimbus uses the incident ID as the trace ID, so the trace link needs no lookup. */
 export const traceUrl = (incidentId: string) => `${env('JAEGER_UI', 'http://localhost:16686')}/trace/${incidentId.replaceAll('-', '')}`;
@@ -24,7 +25,7 @@ export const traceUrl = (incidentId: string) => `${env('JAEGER_UI', 'http://loca
 /** The platform tenant's Hookrelay key: from the bootstrap state file (Docker) or the environment. */
 async function hookrelayKey(): Promise<string> {
   if (process.env.HOOKRELAY_API_KEY) return process.env.HOOKRELAY_API_KEY;
-  const state = JSON.parse(await readFile(env('PLATFORM_STATE', '/state/platform.json'), 'utf8'));
+  const state = JSON.parse(await readFile(/*turbopackIgnore: true*/ env('PLATFORM_STATE', '/state/platform.json'), 'utf8'));
   return state.hookrelayApiKey;
 }
 
@@ -113,14 +114,14 @@ export async function latestGameDay(): Promise<GameDay | null> {
   await requireUser();
   const dir = env('REPORTS_DIR', '/reports');
   const { readdir } = await import('node:fs/promises');
-  const files = (await readdir(dir).catch(() => [] as string[])).filter((f) => f.endsWith('.json')).sort();
+  const files = (await readdir(/*turbopackIgnore: true*/ dir).catch(() => [] as string[])).filter((f) => f.endsWith('.json')).sort();
   if (!files.length) return null;
   const file = files.at(-1)!;
-  return { file, experiments: JSON.parse(await readFile(`${dir}/${file}`, 'utf8')) };
+  return { file, experiments: JSON.parse(await readFile(/*turbopackIgnore: true*/ `${dir}/${file}`, 'utf8')) };
 }
 export interface GameDay {
   file: string;
-  experiments: { name: string; title: string; hypothesis: string; status: string; durationMs: number; faults: { link: string; type: string; ms?: number; at: string; seconds?: number; until?: string }[]; checks: { probe: string; ok: boolean; observed?: string; withinSeconds: number; event?: string; endpoint?: string }[]; abortReason?: string }[];
+  experiments: { name: string; title: string; hypothesis: string; status: string; startedAt?: string; durationMs: number; faults: { link: string; type: string; ms?: number; at: string; seconds?: number; until?: string }[]; checks: { probe: string; ok: boolean; observed?: string; withinSeconds: number; event?: string; endpoint?: string }[]; abortReason?: string }[];
 }
 
 /** Settles a read so one product being down degrades a panel instead of failing the page. */

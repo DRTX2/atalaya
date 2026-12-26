@@ -12,7 +12,11 @@ RUN npm i -g typescript@5.9.3 --silent \
 FROM node:24-alpine
 WORKDIR /app/orders
 COPY package.json package-lock.json ./
-RUN npm ci --omit=dev --ignore-scripts && npm cache clean --force
+# Runtime hardening: patch OS packages and drop package managers the app never uses at runtime
+# (npm bundles its own dependencies, which is where most base-image CVEs live).
+RUN npm ci --omit=dev --ignore-scripts && npm cache clean --force && apk upgrade --no-cache \
+ && rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack /usr/local/bin/npm /usr/local/bin/npx \
+    /usr/local/bin/corepack /opt/yarn-* /usr/local/bin/yarn /usr/local/bin/yarnpkg
 COPY --from=sdk /flagship/packages/core/package.json /app/orders/node_modules/@flagship/core/package.json
 COPY --from=sdk /flagship/packages/core/dist /app/orders/node_modules/@flagship/core/dist
 COPY --from=sdk /flagship/packages/sdk/package.json /app/orders/node_modules/@flagship/sdk/package.json

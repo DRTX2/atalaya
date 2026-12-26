@@ -50,6 +50,17 @@ services:
     ports: []
     depends_on: [hookrelay-api]
 
+  hookrelay-web: # the dashboard, acting as the platform tenant
+    build: { context: ../hookrelay, dockerfile: apps/web/Dockerfile }
+    environment:
+      HOOKRELAY_API_URL: http://hookrelay-api:3000
+      HOOKRELAY_API_KEY_FILE: /state/hookrelay-api-key
+      DASHBOARD_PASSWORD: ${HOOKRELAY_DASHBOARD_PASSWORD:-} # empty = no sign-in, for local use only
+    volumes: ["platform-state:/state:ro"]
+    ports: ["3001:3000"]
+    depends_on: { bootstrap: { condition: service_completed_successfully } }
+    healthcheck: { test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/healthz"], interval: 3s, retries: 30 }
+
   # ---------------------------------------------------------------- Flagship (feature management)
   flagship-postgres:
     image: postgres:17-alpine

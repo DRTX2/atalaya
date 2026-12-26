@@ -1,50 +1,79 @@
 import Link from 'next/link';
 import type { LedgerIncident } from '@/lib/api';
-import { duration } from '@/lib/timeline';
+import { duration, logScale, type Tone } from '@/lib/timeline';
+import { Glyph } from './glyphs';
 
-const STATUS: Record<LedgerIncident['status'], { tone: string; label: string }> = {
+const STATUS: Record<LedgerIncident['status'], { tone: Exclude<Tone, 'neutral'>; label: string }> = {
   open: { tone: 'bad', label: 'Open' },
   mitigated: { tone: 'warn', label: 'Mitigated' },
   recovered: { tone: 'ok', label: 'Recovered' },
 };
 
-export function StatusPill({ status }: { status: LedgerIncident['status'] }) {
-  const s = STATUS[status];
-  return <span className={`pill ${s.tone}`}><span className="dot" />{s.label}</span>;
+/** State is an icon and a word; color only reinforces it. */
+export function Status({ tone, children }: { tone: Exclude<Tone, 'neutral'>; children: React.ReactNode }) {
+  return <span className={`status tone-${tone}`}><Glyph name={tone} />{children}</span>;
+}
+
+export function IncidentStatus({ status }: { status: LedgerIncident['status'] }) {
+  return <Status tone={STATUS[status].tone}>{STATUS[status].label}</Status>;
 }
 
 /** One product being unreachable degrades its panel only; the rest of the page still renders. */
 export function Unavailable({ error }: { error: string }) {
-  return <div className="unavailable">⚠ {error}</div>;
+  return <p className="notice" role="status">Could not load this section. {error}</p>;
 }
 
-export const when = (iso?: string) =>
-  iso ? new Date(iso).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', second: '2-digit', timeZone: 'UTC' }) + ' UTC' : '—';
+const DATE = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', second: '2-digit', timeZone: 'UTC' });
+export const when = (iso?: string) => (iso ? `${DATE.format(new Date(iso))} UTC` : '—');
 
-export function IncidentTable({ incidents }: { incidents: LedgerIncident[] }) {
-  if (!incidents.length) return <div className="empty">No incidents yet. Run <code>node demo.mjs</code> or a game day.</div>;
+/** Each row draws the response itself: opened at the left edge, then mitigated, then recovered. */
+export function IncidentTable({ incidents, filtered = false }: { incidents: LedgerIncident[]; filtered?: boolean }) {
+  if (!incidents.length) {
+    return filtered
+      ? <p className="empty"><strong>No incident matches</strong>Try another status or a shorter search.</p>
+      : <p className="empty"><strong>Nothing has gone wrong yet</strong>Run <code>node demo.mjs</code> to watch one incident from start to finish.</p>;
+  }
+  const scale = logScale(incidents.flatMap((i) => [i.timeToMitigateMs, i.timeToRecoverMs]));
   return (
-    <table>
-      <thead>
-        <tr><th>Status</th><th>Incident</th><th>Opened</th><th>Time to mitigate</th><th>Time to recover</th><th>Flag restored</th></tr>
-      </thead>
-      <tbody>
-        {incidents.map((i) => (
-          <tr key={i.incidentId} className="link">
-            <td><StatusPill status={i.status} /></td>
-            <td className="summary-cell">
-              <Link href={`/incidents/${i.incidentId}`}>
-                <strong>{i.summary ?? i.detector ?? i.incidentId}</strong>
-                <span>{i.pipelineName ?? 'unknown pipeline'} · {i.detector}</span>
-              </Link>
-            </td>
-            <td className="num muted">{when(i.openedAt)}</td>
-            <td className="num">{i.mitigatedAt ? duration(i.timeToMitigateMs) : <span className="pill bad">not mitigated</span>}</td>
-            <td className="num">{duration(i.timeToRecoverMs)}</td>
-            <td className="num">{duration(i.timeToRestoreMs)}</td>
+    <div className="table-wrap">
+      <table className="incidents">
+        <thead>
+          <tr>
+            <th>Status</th><th>Incident</th>
+            <th className="track-col"><span className="sr-only">Response, on a logarithmic scale from opened</span><div className="scale" aria-hidden="true">{scale.ticks.map((t) => <span key={t.label} style={{ left: `${t.x}%` }}>{t.label}</span>)}</div></th>
+            <th className="num">Mitigated in</th><th className="num">Recovered in</th>
           </tr>
-        ))}
-      </tbody>
-    </table>
+        </thead>
+        <tbody>
+          {incidents.map((i) => {
+            const mitigated = i.timeToMitigateMs === undefined ? undefined : scale.x(i.timeToMitigateMs);
+            const recovered = i.timeToRecoverMs === undefined ? undefined : scale.x(i.timeToRecoverMs);
+            const label = `Mitigated in ${duration(i.timeToMitigateMs)}, recovered in ${duration(i.timeToRecoverMs)}`;
+            return (
+              <tr key={i.incidentId} className="link">
+                <td><IncidentStatus status={i.status} /></td>
+                <td className="incident-name">
+                  <Link href={`/incidents/${i.incidentId}`}>{i.summary ?? i.detector ?? i.incidentId}</Link>
+                  <span>{i.pipelineName ?? 'unknown pipeline'}, {when(i.openedAt)}</span>
+                </td>
+                <td className="track-col">
+                  <div className="track" title={label}>
+                    <i style={{ left: 0, width: `${recovered ?? mitigated ?? 0}%` }} />
+                    {recovered !== undefined && <b className="mark-recovered" style={{ left: `${recovered}%` }} />}
+                    {mitigated !== undefined && <b className="mark-mitigated" style={{ left: `${mitigated}%` }} />}
+                  </div>
+                </td>
+                <td className="num times">{i.mitigatedAt ? duration(i.timeToMitigateMs) : 'Not mitigated'}</td>
+                <td className="num times">{duration(i.timeToRecoverMs)}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
   );
 }
+
+export const TrackLegend = () => (
+  <span className="legend"><span><b className="mark-mitigated" />Mitigated</span><span><b className="mark-recovered" />Recovered</span></span>
+);

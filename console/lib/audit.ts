@@ -19,10 +19,10 @@ const file = () => join(process.env.AUDIT_DIR ?? './data', 'audit.jsonl');
 export async function record(user: User, entry: Omit<AuditEntry, 'at' | 'actor' | 'name' | 'role'>): Promise<void> {
   const line: AuditEntry = { at: new Date().toISOString(), actor: user.username, name: user.name, role: user.role, ...entry };
   await mkdir(process.env.AUDIT_DIR ?? './data', { recursive: true });
-  await appendFile(file(), JSON.stringify(line) + '\n');
+  await appendFile(/*turbopackIgnore: true*/ file(), JSON.stringify(line) + '\n');
 }
 
 export async function recent(limit = 100): Promise<AuditEntry[]> {
-  const text = await readFile(file(), 'utf8').catch(() => '');
+  const text = await readFile(/*turbopackIgnore: true*/ file(), 'utf8').catch(() => '');
   return text.split('\n').filter(Boolean).map((l) => JSON.parse(l) as AuditEntry).reverse().slice(0, limit);
 }

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { buildTimeline, duration, endpointName, percentiles } from '../lib/timeline.ts';
+import { filterIncidents } from '../lib/filter.ts';
+import { buildTimeline, duration, endpointName, lanes, logScale, percentiles } from '../lib/timeline.ts';
 
 const nimbus = {
   detector: 'consumer_stalled', summary: 'Queue backlog is aging', openedAt: '2026-11-18T23:41:18.000Z', recoveredAt: '2026-11-18T23:41:19.056Z',
@@ -23,7 +24,7 @@ test('merges the four products into one ordered timeline', () => {
   });
   assert.deepEqual(events.map((e) => `${e.product}:${e.title}`), [
     'nimbus:Degraded window closed',
-    'nimbus:Incident opened · consumer_stalled',
+    'nimbus:Incident opened: consumer_stalled',
     'flagship:orders-v2 turned OFF (kill switch)',
     'hookrelay:incident.opened → On-call',
     'hookrelay:incident.opened → Bitácora',
@@ -31,7 +32,7 @@ test('merges the four products into one ordered timeline', () => {
     'flagship:orders-v2 restored',
   ]);
   assert.equal(events[4].tone, 'warn');
-  assert.match(events[4].detail!, /ECONNREFUSED · retried/);
+  assert.match(events[4].detail!, /ECONNREFUSED, retried/);
 });
 
 test('labels the outcome of each delivery attempt', () => {
@@ -42,8 +43,8 @@ test('labels the outcome of each delivery attempt', () => {
     { eventType: 'incident.recovered', deliveries: [{ endpointUrl: 'http://x/oncall', status: 'failed', attempts: [attempt(5, false), attempt(7, false)] }] },
   ] });
   assert.deepEqual(events.map((e) => e.detail), [
-    'failed: ECONNREFUSED · retried', 'failed: ECONNREFUSED · retried', 'failed: ECONNREFUSED · retried',
-    'failed: ECONNREFUSED · parked in the DLQ', '200 in 5 ms · after 2 failed attempts',
+    'failed: ECONNREFUSED, retried', 'failed: ECONNREFUSED, retried', 'failed: ECONNREFUSED, retried',
+    'failed: ECONNREFUSED, parked in the DLQ', '200 in 5 ms, after 2 failed attempts',
   ]);
   assert.equal(events[3].tone, 'bad');
 });
@@ -58,5 +59,33 @@ test('helpers', () => {
 
 test('shows an escalation when automation could not mitigate', () => {
   const events = buildTimeline({ nimbus: { detector: 'consumer_stalled', summary: 's', openedAt: '2026-11-18T10:00:00.000Z', escalatedAt: '2026-11-18T10:01:30.000Z' } });
-  assert.deepEqual(events.map((e) => [e.title, e.tone]), [['Incident opened · consumer_stalled', 'bad'], ['Mitigation failed · escalated to on-call', 'bad']]);
+  assert.deepEqual(events.map((e) => [e.title, e.tone]), [['Incident opened: consumer_stalled', 'bad'], ['Mitigation failed, escalated to on-call', 'bad']]);
+});
+
+test('durations never read "60 s"', () => {
+  assert.deepEqual([duration(59_990), duration(119_700)], ['1 min 0 s', '2 min 0 s']);
+});
+
+test('the log scale covers the slowest incident and clamps outside values', () => {
+  const scale = logScale([677, 19_621, undefined]);
+  assert.deepEqual(scale.ticks.map((t) => t.label), ['100 ms', '1 s', '10 s', '1 min']);
+  assert.deepEqual([scale.x(0), scale.x(100), scale.x(60_000), scale.x(9e9)], [0, 0, 100, 100]);
+  assert.ok(scale.x(677) < scale.x(19_621));
+  assert.equal(logScale([]).x(100), 0);
+});
+
+test('lanes place each product\'s events after the incident opened', () => {
+  const at = (ms: number) => new Date(Date.UTC(2026, 10, 18) + ms).toISOString();
+  const event = (ms: number, product: 'nimbus' | 'flagship') => ({ at: at(ms), product, title: 't', tone: 'ok' as const });
+  const chart = lanes([event(-60_000, 'nimbus'), event(0, 'nimbus'), event(500, 'flagship'), event(2000, 'nimbus')], at(0));
+  assert.deepEqual(chart.lanes.map((l) => [l.product, l.marks.map((m) => m.x)]), [['nimbus', [0, 100]], ['flagship', [25]]]);
+  assert.equal(chart.ticks[0].label, 'opened');
+  assert.deepEqual(lanes([], at(0)).lanes, []);
+});
+
+test('filters incidents by status and text, ignoring unknown values', () => {
+  const incident = (incidentId: string, status: 'open' | 'recovered', pipelineName: string) => ({ incidentId, status, pipelineName, flags: [] });
+  const all = [incident('a', 'open', 'Orders'), incident('b', 'recovered', 'Billing')];
+  const ids = (p: object) => filterIncidents(all, p).items.map((i) => i.incidentId);
+  assert.deepEqual([ids({}), ids({ status: 'open' }), ids({ status: 'bogus' }), ids({ q: ' BILL ' }), ids({ status: 'open', q: 'bill' })], [['a', 'b'], ['a'], ['a', 'b'], ['b'], []]);
 });

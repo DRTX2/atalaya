@@ -2,7 +2,7 @@
 
 **A developer infrastructure platform made of four independent products that work together.** *Atalaya* is Spanish for watchtower.
 
-![Nimbus detects, Flagship mitigates, Hookrelay notifies, Bitácora records](docs/img/cover.webp)
+![Atalaya Console: the five steps of the response, how fast they run and the latest incidents](docs/img/console.png)
 
 | Product | Problem it solves | Stack | Repo |
 |---|---|---|---|
@@ -65,7 +65,7 @@ Real output of the last run is in [docs/demo-output.txt](docs/demo-output.txt):
 
 The demo posts the metric windows back to back, so "recovered in 1.1 s" stands for what would be minutes in production. The postmortem Bitácora wrote for that run: [docs/postmortem-example.md](docs/postmortem-example.md).
 
-**Atalaya Console: <http://localhost:3100>.** One incident view across the four products. Each product's own UI is still there: Hookrelay API docs <http://localhost:3000/docs> · Flagship <http://localhost:4000> (token `change-me`) · Nimbus <http://localhost:8080/app/> · Bitácora API <http://localhost:8090/incidents> (token `change-me`).
+**Atalaya Console: <http://localhost:3100>.** One incident view across the four products. Each product's own UI is still there: Hookrelay <http://localhost:3001> (API docs <http://localhost:3000/docs>) · Flagship <http://localhost:4000> (token `change-me`) · Nimbus <http://localhost:8080/app/> · Bitácora <http://localhost:8090> (token `change-me`).
 
 ## Game days: the failure modes are tested, not claimed
 
@@ -99,6 +99,8 @@ And when mitigation cannot happen at all (`flagship-unreachable`), Nimbus now **
 Every product propagates W3C `traceparent`, including through Flagship's outbox and Hookrelay's job queue. Nimbus uses the incident ID as the trace ID, so the whole response (kill switch, notifications, deliveries, Bitácora's DynamoDB writes, restore) is a single trace in Jaeger (:16686), linked from the console's incident page.
 
 ## Atalaya Console
+
+![One incident as lanes, one per product](docs/img/incident.png)
 
 A Next.js 16 BFF (`console/`) that reads the four products' APIs server-side (tokens never reach the browser) and shows:
 - **Overview:** open incidents, time to mitigate and recover (p50/p95), webhook success rate, dead letters, last game day.

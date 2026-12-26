@@ -13,10 +13,10 @@ export function NavLinks() {
   const path = usePathname();
   const current = (href: string) => (href === '/' ? path === '/' : path.startsWith(href));
   return (
-    <div className="nav-links">
+    <nav className="nav-links" aria-label="Primary">
       {LINKS.map((l) => (
         <Link key={l.href} href={l.href} aria-current={current(l.href) ? 'page' : undefined}>{l.label}</Link>
       ))}
-    </div>
+    </nav>
   );
 }
